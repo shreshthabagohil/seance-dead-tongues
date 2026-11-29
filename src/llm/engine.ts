@@ -78,6 +78,7 @@ export async function probeCapabilities(): Promise<CapabilityResult> {
 // Cache the in-flight promise (not the finished engine) so two quick calls
 // share one worker instead of starting two ~711 MB loads.
 let _enginePromise: Promise<MLCEngine> | null = null;
+let _worker: Worker | null = null;
 
 /**
  * Initialize (or return cached) WebLLM engine.
@@ -90,29 +91,50 @@ export function getEngine(
   if (_enginePromise) return _enginePromise;
 
   const worker = new Worker(new URL('./llm.worker.ts', import.meta.url), { type: 'module' });
+  _worker = worker;
 
-  _enginePromise = (
-    CreateWebWorkerMLCEngine(
-      worker,
-      MODEL_ID,
-      {
-        initProgressCallback: (info) => {
-          // info.progress is 0–1
-          onProgress(Math.round(info.progress * 100));
-        },
-      },
-      // chatOpts win over the model's mlc-chat-config.json AND the prebuilt
-      // record's overrides. The record sets context_window_size: 4096 while the
-      // model config ships sliding_window_size: 512; WebLLM throws
-      // WindowSizeConfigurationError unless exactly one of them is -1.
-      { context_window_size: 4096, sliding_window_size: -1 }
-    ) as unknown as Promise<MLCEngine>
-  ).catch((err) => {
-    console.error('[engine] WebLLM engine failed to load:', err);
-    worker.terminate();
-    _enginePromise = null; // let the next call retry from scratch
-    throw err;
+  // WebLLM's worker client only listens for messages. If the worker script
+  // fails to load or crashes at start-up, create() would wait forever and the
+  // UI would sit on "Loading model…". Reject on the worker's error event.
+  const workerFailed = new Promise<never>((_, reject) => {
+    worker.addEventListener('error', (e) =>
+      reject(new Error(`LLM worker failed: ${e.message || 'script error'}`))
+    );
   });
 
-  return _enginePromise;
+  const create = CreateWebWorkerMLCEngine(
+    worker,
+    MODEL_ID,
+    {
+      initProgressCallback: (info) => {
+        // info.progress is 0–1
+        onProgress(Math.round(info.progress * 100));
+      },
+    },
+    // chatOpts win over the model's mlc-chat-config.json AND the prebuilt
+    // record's overrides. The record sets context_window_size: 4096 while the
+    // model config ships sliding_window_size: 512; WebLLM throws
+    // WindowSizeConfigurationError unless exactly one of them is -1.
+    { context_window_size: 4096, sliding_window_size: -1 }
+  ) as unknown as Promise<MLCEngine>;
+
+  const promise = Promise.race([create, workerFailed]).catch((err) => {
+    console.error('[engine] WebLLM engine failed to load:', err);
+    worker.terminate();
+    // Only clear the cache if no newer attempt replaced this one.
+    if (_enginePromise === promise) resetEngine();
+    throw err;
+  });
+  _enginePromise = promise;
+  return promise;
+}
+
+/**
+ * Drop the cached engine and stop its worker, so the next getEngine() starts
+ * fresh (e.g. after the GPU device is lost).
+ */
+export function resetEngine(): void {
+  _worker?.terminate();
+  _worker = null;
+  _enginePromise = null;
 }
