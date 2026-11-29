@@ -42,7 +42,7 @@ export const GHOST_LEXICON = new Set([
   'ghost', 'spirit', 'séance', 'seance', 'specter', 'spectre', 'beyond',
   'void', 'ether', 'whisper', 'echo', 'conjure', 'summon', 'invocation',
   'incantation', 'ritual', 'ancient', 'departed', 'realm', 'otherworldly',
-  'apparition', 'manifest', 'haunt', 'linger', 'faded', 'memory', 'memory',
+  'apparition', 'manifest', 'haunt', 'linger', 'faded', 'memory',
   'forgotten', 'shroud', 'veil', 'mortal', 'immortal', 'undying', 'eternal',
   'ephemeral', 'mist', 'shadow', 'darkness', 'arcane', 'mystic', 'mystical',
   // SNOBOL4 domain terms
@@ -56,9 +56,15 @@ export const GHOST_LEXICON = new Set([
   'lo', 'yea', 'nay', 'aye',
   // Numbers as words
   'zero', 'naught', 'cipher',
+  // Words used by the fixed lead-ins in prompt.ts (LEAD_INS)
+  'hear', 'old', 'tongue', 'speak',
+  'bell', 'labs', 'laboratory', 'pattern', 'string',
 ]);
 
-// Minimum: 60. Actual: let's count the Set above (it's >60).
+// Numbers the persona itself states. prompt.ts tells the model SNOBOL4 was
+// created in 1967 and one lead-in repeats it, so 1967 is not a "novel" number.
+// Numbers the user types are still never allowed (VULN-001).
+const PERSONA_NUMBERS = new Set(['1967']);
 
 // ── Novel proper noun detection ───────────────────────────────────────────
 // A "proper noun" heuristic: capitalized word that is NOT:
@@ -77,7 +83,32 @@ function isUpperCase(ch: string): boolean {
  */
 function novelNumbers(text: string, corpusVocab: Set<string>): string[] {
   const nums = text.match(/\b\d{4}\b|\b\d+\b/g) ?? [];
-  return nums.filter((n) => !corpusVocab.has(n));
+  return nums.filter((n) => !corpusVocab.has(n) && !PERSONA_NUMBERS.has(n));
+}
+
+/**
+ * rawTokens plus the alphanumeric parts of glued tokens, so
+ * "user-defined" and "define('name" also yield user, defined, define, name.
+ */
+function vocabTokens(text: string): string[] {
+  const out: string[] = [];
+  for (const t of rawTokens(text)) {
+    out.push(t);
+    for (const p of t.split(/[^a-z0-9]+/)) if (p.length > 1 && p !== t) out.push(p);
+  }
+  return out;
+}
+
+/** Is this lowercase word known: in the corpus, the ghost lexicon, or (optionally) a stop word? */
+function isKnown(t: string, vocab: Set<string>, allowStop = true): boolean {
+  return vocab.has(t) || vocab.has(stem(t)) || GHOST_LEXICON.has(t) || (allowStop && STOP.has(t));
+}
+
+/** A glued token ("user-defined") is known when it, or every part of it, is known. */
+function isKnownCompound(t: string, vocab: Set<string>, allowStop = true): boolean {
+  if (isKnown(t, vocab, allowStop)) return true;
+  // 1-character parts ("t" in "don't") carry no meaning and are skipped.
+  return t.split(/[^a-z0-9]+/).filter((p) => p.length > 1).every((p) => isKnown(p, vocab, allowStop));
 }
 
 /**
@@ -87,10 +118,13 @@ function novelNumbers(text: string, corpusVocab: Set<string>): string[] {
 export function buildCorpusVocab(notes: Array<{ topic: string; text: string; aliases?: string[] }>): Set<string> {
   const vocab = new Set<string>();
   for (const n of notes) {
-    for (const t of rawTokens(`${n.topic} ${n.text} ${(n.aliases ?? []).join(' ')}`)) {
+    const text = `${n.topic} ${n.text} ${(n.aliases ?? []).join(' ')}`;
+    for (const t of vocabTokens(text)) {
       vocab.add(t);
       vocab.add(stem(t));
     }
+    // rawTokens drops 1-character tokens, so "4" in "version 4" needs adding here.
+    for (const d of text.match(/\b\d+\b/g) ?? []) vocab.add(d);
   }
   return vocab;
 }
@@ -157,14 +191,13 @@ export function verify(
   // the question — only words already in corpusVocab/noteVocab are allowed.
   const noteVocab = new Set<string>();
   for (const nt of noteTexts) {
-    for (const t of rawTokens(nt)) noteVocab.add(t.toLowerCase());
+    for (const t of vocabTokens(nt)) noteVocab.add(t.toLowerCase());
   }
 
   const sentences = text.split(/[.!?]+/);
-  let novelProperCount = 0;
 
-  for (let si = 0; si < sentences.length; si++) {
-    const sentWords = sentences[si].trim().split(/\s+/).filter(Boolean);
+  for (const sentence of sentences) {
+    const sentWords = sentence.trim().split(/\s+/).filter(Boolean);
     for (let wi = 0; wi < sentWords.length; wi++) {
       const w = sentWords[wi];
       if (w.length < 2) continue;
@@ -173,24 +206,12 @@ export function verify(
       // Skip sentence-initial if not initialStrict
       if (!FIXV.initialStrict && wi === 0) continue;
 
-      const wl = w.replace(/[^a-z0-9]/gi, '').toLowerCase();
-      if (!wl) continue;
-
-      // Allow if in stop words (stopCapExempt)
-      if (FIXV.stopCapExempt && STOP.has(wl)) continue;
-
-      // Allow if in ghost lexicon
-      if (GHOST_LEXICON.has(wl)) continue;
-
-      // Allow if stem in corpus vocab
-      if (corpusVocab.has(wl) || corpusVocab.has(stem(wl))) continue;
-
-      // Allow if in note texts
-      if (noteVocab.has(wl)) continue;
-
-      // It's novel
-      novelProperCount++;
-      if (novelProperCount > 0) {
+      // "User-defined" / "DEFINE('name(params)')" are checked part by part.
+      const parts = w.split(/[^a-z0-9]+/i).filter((p) => p.length > 1).map((p) => p.toLowerCase());
+      const novel = parts.find(
+        (p) => !isKnown(p, corpusVocab, FIXV.stopCapExempt) && !noteVocab.has(p)
+      );
+      if (novel) {
         return { ok: false, reason: `novel proper noun: "${w}"` };
       }
     }
@@ -203,7 +224,7 @@ export function verify(
   if (answerToks.length > 0) {
     let novelCount = 0;
     for (const t of answerToks) {
-      if (!corpusVocab.has(t) && !corpusVocab.has(stem(t)) && !GHOST_LEXICON.has(t) && !STOP.has(t)) {
+      if (!isKnownCompound(t, corpusVocab)) {
         novelCount++;
       }
     }
