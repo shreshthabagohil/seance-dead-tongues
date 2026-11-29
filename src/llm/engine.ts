@@ -23,6 +23,7 @@ export const MODEL_ID = 'gemma3-1b-it-q4f16_1-MLC';
  */
 export async function probeCapabilities(): Promise<CapabilityResult> {
   let hasGpu = false;
+  let hasAdapter = false;
   let hasShaderF16 = false;
   let hasStorage = false;
   let hasModelInCache = false;
@@ -33,10 +34,11 @@ export async function probeCapabilities(): Promise<CapabilityResult> {
     try {
       const adapter = await (navigator as Navigator & { gpu: GPU }).gpu.requestAdapter();
       if (adapter) {
+        hasAdapter = true;
         hasShaderF16 = adapter.features.has('shader-f16');
       }
-    } catch {
-      hasShaderF16 = false;
+    } catch (err) {
+      console.warn('[engine] WebGPU adapter probe failed:', err);
     }
   }
 
@@ -57,13 +59,15 @@ export async function probeCapabilities(): Promise<CapabilityResult> {
           }
         }
       }
-    } catch {
+    } catch (err) {
       // Cache API exists but couldn't check — leave hasModelInCache false
+      console.warn('[engine] Cache API probe failed:', err);
     }
   }
 
   let blocked: string | null = null;
   if (!hasGpu) blocked = 'WebGPU not available in this browser';
+  else if (!hasAdapter) blocked = 'No WebGPU adapter available on this device';
   else if (!hasShaderF16) blocked = 'GPU adapter lacks shader-f16 feature (required for Gemma 3)';
 
   return { hasGpu, hasShaderF16, hasStorage, hasModelInCache, blocked };
@@ -71,35 +75,44 @@ export async function probeCapabilities(): Promise<CapabilityResult> {
 
 // ── Engine singleton ──────────────────────────────────────────────────────
 
-let _engine: MLCEngine | null = null;
+// Cache the in-flight promise (not the finished engine) so two quick calls
+// share one worker instead of starting two ~711 MB loads.
+let _enginePromise: Promise<MLCEngine> | null = null;
 
 /**
  * Initialize (or return cached) WebLLM engine.
  *
  * @param onProgress  callback for download progress 0–100
  */
-export async function getEngine(
+export function getEngine(
   onProgress: (pct: number) => void
 ): Promise<MLCEngine> {
-  if (_engine) return _engine;
+  if (_enginePromise) return _enginePromise;
 
-  _engine = await CreateWebWorkerMLCEngine(
-    new Worker(new URL('./llm.worker.ts', import.meta.url), { type: 'module' }),
-    MODEL_ID,
-    {
-      initProgressCallback: (info) => {
-        // info.progress is 0–1
-        onProgress(Math.round(info.progress * 100));
+  const worker = new Worker(new URL('./llm.worker.ts', import.meta.url), { type: 'module' });
+
+  _enginePromise = (
+    CreateWebWorkerMLCEngine(
+      worker,
+      MODEL_ID,
+      {
+        initProgressCallback: (info) => {
+          // info.progress is 0–1
+          onProgress(Math.round(info.progress * 100));
+        },
       },
-    }
-  ) as unknown as MLCEngine;
+      // chatOpts win over the model's mlc-chat-config.json AND the prebuilt
+      // record's overrides. The record sets context_window_size: 4096 while the
+      // model config ships sliding_window_size: 512; WebLLM throws
+      // WindowSizeConfigurationError unless exactly one of them is -1.
+      { context_window_size: 4096, sliding_window_size: -1 }
+    ) as unknown as Promise<MLCEngine>
+  ).catch((err) => {
+    console.error('[engine] WebLLM engine failed to load:', err);
+    worker.terminate();
+    _enginePromise = null; // let the next call retry from scratch
+    throw err;
+  });
 
-  return _engine!;
-}
-
-/**
- * Reset the engine (e.g. on unrecoverable error).
- */
-export function resetEngine(): void {
-  _engine = null;
+  return _enginePromise;
 }
