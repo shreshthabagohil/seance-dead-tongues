@@ -40,7 +40,7 @@ export interface AskOptions { liteMode?: boolean; }
 
 const GENERATION_WATCHDOG_MS = 25_000;
 const INTERRUPT_WAIT_MS = 2_000;   // cap on waiting for the worker to acknowledge an interrupt
-const RESET_COOLDOWN_MS = 60_000;  // at most one engine reset per minute (a reset reloads the model)
+const ENGINE_LOAD_WAIT_MS = 120_000; // stop waiting for a (re)load; it keeps going and the next question reuses it
 
 let lastEngineReset = 0;
 
