@@ -50,3 +50,29 @@ describe('routing – other topics are not hijacked', () => {
     expect(route('what is the capital of France', index, n7).type).toBe('FADE');
   });
 });
+
+describe('routing – "how does X work" goes by X, not by the word "work"', () => {
+  it.each([
+    ['how do arrays work', 'N15'],
+    ['how does arithmetic work', 'N6'],
+    ['how do tables work', 'N14'],
+    ['how does a function work', 'N5'],
+    ['how does input work', 'N16'],
+    ['how does the goto work', 'N4'],
+    ['how does pattern matching work', 'N1'],
+  ])('%s → %s', (q, id) => {
+    expect(top(q)).toEqual({ type: 'BM25_PASS', id });
+  });
+
+  it('answers "how does snobol4 work" with the overview note', () => {
+    expect(top('how does snobol4 work')).toEqual({ type: 'OVERVIEW', id: 'N7' });
+  });
+
+  it.each([
+    'how does it work',
+    'how does photosynthesis work',
+    'how do vaccines work',
+  ])('fades the out-of-scope question: %s', (q) => {
+    expect(route(q, index, n7).type).toBe('FADE');
+  });
+});
