@@ -23,6 +23,11 @@ describe('routing – string questions reach N2', () => {
     'how many characters are in a string',
     'how long can a string be',
     'what does the SIZE function return',
+    'how do I get a substring',
+    'how do I use substr',
+    'how do I join strings with concat',
+    'how do I reverse a string',
+    'how do I duplicate a string with DUPL',
   ])('%s', (q) => {
     expect(top(q)).toEqual({ type: 'BM25_PASS', id: 'N2' });
   });
