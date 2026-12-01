@@ -22,7 +22,7 @@ export const SELFREF = new Set(['snobol', 'snobol4', 'language', 'programming'])
  * Extra stop words added in R1 config via buildIndex extraStop.
  * These supplement STOP during query processing.
  */
-export const EX_STOP = new Set('name look like yours mine many much show'.split(' '));
+export const EX_STOP = new Set('name look like yours mine many much show work works working'.split(' '));
 
 /** Has the string at least one vowel? */
 function hasVowel(s: string): boolean {
