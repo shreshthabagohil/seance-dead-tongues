@@ -7,7 +7,7 @@ import { sanitizeForPrompt, truncateInput, isAttack } from './sanitize';
 import { route, buildR1Index } from './router';
 import { verify, buildCorpusVocab } from './verifier';
 import { buildExtractiveContext, extractiveAnswer, buildPrompt, generateResponse, FADE_RESPONSE, ATTACK_RESPONSE } from '../llm/prompt';
-import { getEngine } from '../llm/engine';
+import { getEngine, resetEngine } from '../llm/engine';
 import type { Note, ChatMessage } from '../types';
 import type { BM25Index } from './bm25';
 import type { MLCEngine } from '@mlc-ai/web-llm';
@@ -39,19 +39,81 @@ export interface AskResult { message: ChatMessage; }
 export interface AskOptions { liteMode?: boolean; }
 
 const GENERATION_WATCHDOG_MS = 25_000;
+const INTERRUPT_WAIT_MS = 2_000;   // cap on waiting for the worker to acknowledge an interrupt
+const RESET_COOLDOWN_MS = 60_000;  // at most one engine reset per minute (a reset reloads the model)
 
-async function generateWithWatchdog(engine: MLCEngine, prompt: string, temperature: number, maxTokens: number): Promise<string | null> {
-  let settled = false;
-  const generation = generateResponse(engine, prompt, temperature, maxTokens)
-    .then((text) => { settled = true; return text; })
-    .catch(() => { settled = true; return null; });
-  const watchdog = new Promise<null>((resolve) => { setTimeout(() => resolve(null), GENERATION_WATCHDOG_MS); });
-  const result = await Promise.race([generation, watchdog]);
-  if (!settled) {
-    try { await engine.interruptGenerate(); } catch {}
-    return null;
+let lastEngineReset = 0;
+
+type Generation =
+  | { kind: 'ok'; text: string }
+  | { kind: 'timeout' }
+  | { kind: 'error'; error: unknown };
+
+/** A timer that can be cancelled — so finished work never leaves a pending timeout behind. */
+function timeoutAfter(ms: number): { promise: Promise<void>; cancel: () => void } {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => { id = setTimeout(resolve, ms); });
+  return { promise, cancel: () => clearTimeout(id) };
+}
+
+async function stopGeneration(engine: MLCEngine): Promise<void> {
+  const wait = timeoutAfter(INTERRUPT_WAIT_MS);
+  try {
+    await Promise.race([engine.interruptGenerate(), wait.promise]);
+  } catch (err) {
+    console.warn('[ask] interruptGenerate failed:', err);
+  } finally {
+    wait.cancel();
   }
-  return result;
+}
+
+async function generateWithWatchdog(engine: MLCEngine, prompt: string, temperature: number, maxTokens: number): Promise<Generation> {
+  const generation = generateResponse(engine, prompt, temperature, maxTokens).then(
+    (text): Generation => ({ kind: 'ok', text }),
+    (error): Generation => ({ kind: 'error', error })
+  );
+  const watchdog = timeoutAfter(GENERATION_WATCHDOG_MS);
+  try {
+    const result = await Promise.race([
+      generation,
+      watchdog.promise.then((): Generation => ({ kind: 'timeout' })),
+    ]);
+    if (result.kind === 'timeout') await stopGeneration(engine);
+    return result;
+  } finally {
+    watchdog.cancel();
+  }
+}
+
+interface Attempt {
+  text: string | null;                       // the verified answer, or null
+  kind: 'ok' | 'timeout' | 'error' | 'rejected';
+}
+
+/** One model call + verification. Every failure is logged with its reason. */
+async function attempt(
+  engine: MLCEngine,
+  prompt: string,
+  temperature: number,
+  question: string,
+  vocab: Set<string>,
+  noteTexts: string[]
+): Promise<Attempt> {
+  const gen = await generateWithWatchdog(engine, prompt, temperature, 100);
+  if (gen.kind === 'timeout') {
+    console.warn(`[ask] generation timed out after ${GENERATION_WATCHDOG_MS} ms (temperature ${temperature})`);
+    return { text: null, kind: 'timeout' };
+  }
+  if (gen.kind === 'error') {
+    console.error(`[ask] generation failed (temperature ${temperature}):`, gen.error);
+    return { text: null, kind: 'error' };
+  }
+  const v = verify(gen.text, question, vocab, noteTexts);
+  if (!v.ok) {
+    console.warn(`[ask] verifier rejected the output (${v.reason}), temperature ${temperature}:`, gen.text.slice(0, 200));
+    return { text: null, kind: 'rejected' };
+  }
+  return { text: gen.text.trim(), kind: 'ok' };
 }
 
 export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<AskResult> {
@@ -101,26 +163,31 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
   let engine: MLCEngine;
   try {
     engine = await getEngine(() => {});
-  } catch {
+  } catch (err) {
+    console.warn('[ask] model engine unavailable, answering from the notes:', err);
     return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
   }
 
   const retrievedVocab = buildCorpusVocab(routeResult.notes);
-  let raw = await generateWithWatchdog(engine, prompt, 0.3, 100);
-  let vResult = raw !== null
-    ? verify(raw, question, retrievedVocab, noteTexts)
-    : { ok: false, reason: 'no response (timeout or engine error)' };
+  let result = await attempt(engine, prompt, 0.3, question, retrievedVocab, noteTexts);
 
-  if (!vResult.ok) {
-    raw = await generateWithWatchdog(engine, prompt, 0.15, 100);
-    vResult = raw !== null
-      ? verify(raw, question, retrievedVocab, noteTexts)
-      : { ok: false, reason: 'no response (timeout or engine error)' };
+  // Retry once, a little colder — but not after a timeout: the model is
+  // already too slow, and a second wait would double the user's delay.
+  if (result.text === null && result.kind !== 'timeout') {
+    const retry = await attempt(engine, prompt, 0.15, question, retrievedVocab, noteTexts);
+    // Two thrown errors in a row mean the engine itself is broken (for example
+    // the GPU device was lost). Drop it so the next question loads a fresh one.
+    if (result.kind === 'error' && retry.kind === 'error' && Date.now() - lastEngineReset > RESET_COOLDOWN_MS) {
+      lastEngineReset = Date.now();
+      console.warn('[ask] resetting the model engine after repeated failures');
+      resetEngine();
+    }
+    result = retry;
   }
 
-  if (!vResult.ok || raw === null) {
+  if (result.text === null) {
     return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
   }
 
-  return { message: { id: makeId(), role: 'ghost', content: raw.trim(), ts } };
+  return { message: { id: makeId(), role: 'ghost', content: result.text, ts } };
 }
