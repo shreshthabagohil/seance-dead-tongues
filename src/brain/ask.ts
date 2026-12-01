@@ -160,12 +160,18 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
   const prompt = buildPrompt(question, context);
   const noteTexts = routeResult.notes.map((n) => n.text);
 
-  let engine: MLCEngine;
+    let engine: MLCEngine;
+  const loadWait = timeoutAfter(ENGINE_LOAD_WAIT_MS);
   try {
-    engine = await getEngine(() => {});
+    engine = await Promise.race([
+      getEngine(() => {}),
+      loadWait.promise.then((): never => { throw new Error(`engine load still running after ${ENGINE_LOAD_WAIT_MS} ms`); }),
+    ]);
   } catch (err) {
     console.warn('[ask] model engine unavailable, answering from the notes:', err);
     return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
+  } finally {
+    loadWait.cancel();
   }
 
   const retrievedVocab = buildCorpusVocab(routeResult.notes);
