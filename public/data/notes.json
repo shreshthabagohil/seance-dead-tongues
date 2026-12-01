@@ -25,18 +25,17 @@
     "id": "N2",
     "topic": "string manipulation",
     "aliases": [
-      "string",
-      "strings",
-      "concatenation",
-      "concat",
-      "size",
-      "dupl",
-      "reverse",
-      "substr",
-      "substring",
-      "trim",
+       "trim",
       "handle",
-      "handles"
+      "handles",
+      "length",
+      "count",
+      "counting",
+      "letter",
+      "letters",
+      "character",
+      "characters",
+      "long"
     ],
     "text": "SNOBOL4 handles strings as first-class values with no fixed length limit. SNOBOL4 strings are sequences of characters with no fixed length limit. Concatenation is performed by juxtaposition: A = 'HELLO' ' ' 'WORLD' assigns 'HELLO WORLD'. The SIZE(s) function returns the length of string s as an integer. DUPL(s, n) duplicates string s exactly n times: DUPL('AB', 3) gives 'ABABAB'. Substrings are extracted via pattern matching with LEN; there is no direct subscript operator. REPLACE(s, from, to) translates characters in s: each character of from is replaced by the corresponding character of to. TRIM(s) removes trailing blanks. REVERSE(s) reverses the characters of s. Strings and integers convert automatically in numeric contexts when the string represents a valid number.",
     "source": {
