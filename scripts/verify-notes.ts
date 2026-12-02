@@ -26,7 +26,7 @@ interface NoteSource {
 
 interface Note {
   id: string;
-  title: string;
+  topic: string;
   text: string;
   source: NoteSource;
   reviewed_by_shane: boolean;
@@ -86,8 +86,8 @@ for (const note of notes) {
     console.error(`FAIL [${id}]: Missing or invalid 'id'`);
     errors++;
   }
-  if (!note.title || typeof note.title !== 'string') {
-    console.error(`FAIL [${id}]: Missing or invalid 'title'`);
+    if (!note.topic || typeof note.topic !== 'string') {
+    console.error(`FAIL [${id}]: Missing or invalid 'topic'`);
     errors++;
   }
   if (!note.text || typeof note.text !== 'string' || note.text.trim().length < 20) {
