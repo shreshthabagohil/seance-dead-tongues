@@ -33,9 +33,9 @@ jobs:
       - name: Typecheck
         run: npx tsc -b --noEmit
 
-      - name: Spell lint + run
-        run: npm run verify-spells
-
+      - name: Notes lint
+        run: npx tsx scripts/verify-notes.ts
+        
       - name: Unit tests
         run: npx vitest run
 
