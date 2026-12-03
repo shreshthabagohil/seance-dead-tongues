@@ -152,6 +152,8 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
 
   const qr = routeResult.queryResult;
   const extractive = extractiveAnswer(routeResult.notes, qr?.scored[1]?.score, qr?.top.score);
+  const sources = routeResult.notes.flatMap((n) => (n.source ? [n.source] : []));
+  const reply = (content: string): AskResult => ({ message: { id: makeId(), role: 'ghost', content, sources, ts } });
 
   if (routeResult.type === 'BM25_AMBIG' || opts.liteMode) {
     return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
