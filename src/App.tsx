@@ -195,7 +195,7 @@ export default function App() {
 
   // Handle spell result from SpellPanel
   const handleSpellResult = useCallback(
-    (spellId: string, output: string, status: string) => {
+        (spellId: string, output: string, status: string, err?: string) => {
       const spell = spells.find((s) => s.id === spellId);
       const msg: ChatMessage = {
         id: Math.random().toString(36).slice(2),
@@ -204,7 +204,7 @@ export default function App() {
           ? `The spell "${spell.name}" has been cast.`
           : `Spell ${spellId} cast.`,
         spellId,
-        spellResult: { spellId, status: status as 'ok' | 'error' | 'limit' | 'timeout', output },
+                spellResult: { spellId, status: status as 'ok' | 'error' | 'limit' | 'timeout', output, err },
         ts: Date.now(),
       };
       dispatch({ type: 'SPELL_RESULT', msg });
