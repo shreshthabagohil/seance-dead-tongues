@@ -7,16 +7,16 @@
 // ── Capability stripping ──────────────────────────────────────────────────
 // Same rationale as snobol.worker.ts: no network or storage capabilities
 // for a Forth program to exfiltrate data or make network requests.
-(self as unknown as Record<string, unknown>).fetch = undefined;
-(self as unknown as Record<string, unknown>).XMLHttpRequest = undefined;
-(self as unknown as Record<string, unknown>).WebSocket = undefined;
-(self as unknown as Record<string, unknown>).importScripts = undefined;
-(self as unknown as Record<string, unknown>).indexedDB = undefined;
-(self as unknown as Record<string, unknown>).caches = undefined;
+stripCapabilities(self, ['fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'caches']);
 
-import WAForth, { withCharacterBuffer } from 'waforth';
+import WAForthModule, { withCharacterBuffer } from 'waforth';
 import type { SpellRunResult } from '../types';
 import { makeCappedAppender } from './outputCap';
+import { stripCapabilities } from './stripCapabilities';
+
+// waforth ships CommonJS, so the production bundle can hand back the module object
+// instead of the class ("c.default is not a constructor"). Same handling as scripts/run-one-spell.mjs.
+const WAForth = (WAForthModule as unknown as { default?: typeof WAForthModule }).default ?? WAForthModule;
 
 // ── Message protocol ──────────────────────────────────────────────────────
 // Incoming: { id: string; spellId: string; source: string }
