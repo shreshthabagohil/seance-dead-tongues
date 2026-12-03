@@ -4,11 +4,18 @@
 
 export type GateVerdict = 'PASS' | 'AMBIG' | 'FADE';
 
+export interface NoteSource {
+  title: string;        // e.g. "The SNOBOL4 Programming Language, 2nd ed."
+  url: string;          // https link, checked against an allowlist by scripts/verify-notes.ts
+  locator?: string;     // chapter / section inside the source
+}
+
 export interface Note {
   id: string;           // N1 … N7
   topic: string;        // canonical topic string
   aliases?: string[];   // extra terms that map to this note
   text: string;         // extractive-answerer body
+  source?: NoteSource;  // where the note comes from (shown as a citation)
 }
 
 export type SpellLang = 'snobol' | 'forth';
@@ -79,6 +86,7 @@ export interface ChatMessage {
   spellId?: string;        // set when ghost ran a spell
   spellResult?: SpellRunResult;
   fadeReason?: string;     // set when ghost faded
+  sources?: NoteSource[];  // notes the answer was built from (citations)
   ts: number;
 }
 
