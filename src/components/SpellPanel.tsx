@@ -4,7 +4,7 @@ import { castSpell } from '../spells/runner';
 
 interface Props {
   spells: Spell[];
-  onSpellResult: (spellId: string, output: string, status: string) => void;
+    onSpellResult: (spellId: string, output: string, status: string, err?: string) => void;
   disabled: boolean;
 }
 
@@ -31,7 +31,7 @@ export function SpellPanel({ spells, onSpellResult, disabled }: Props) {
     setRunning(spell.id);
     try {
       const result = await castSpell(spell);
-      onSpellResult(spell.id, result.output, result.status);
+            onSpellResult(spell.id, result.output, result.status, result.err);
     } finally {
       setRunning(null);
     }
