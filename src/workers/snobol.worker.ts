@@ -8,16 +8,12 @@
 // Remove all network and storage capabilities from this worker.
 // This prevents any SNOBOL program from exfiltrating data or
 // making network requests, even via snoflake extensions.
-(self as unknown as Record<string, unknown>).fetch = undefined;
-(self as unknown as Record<string, unknown>).XMLHttpRequest = undefined;
-(self as unknown as Record<string, unknown>).WebSocket = undefined;
-(self as unknown as Record<string, unknown>).importScripts = undefined;
-try { (self as unknown as Record<string, unknown>).indexedDB = undefined; } catch { /* read-only getter in Chromium workers — ignore */ }
-(self as unknown as Record<string, unknown>).caches = undefined;
+stripCapabilities(self, ['fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'caches']);
 
 import { createSession } from 'snoflake';
 import type { SpellRunResult } from '../types';
 import { makeCappedAppender } from './outputCap';
+import { stripCapabilities } from './stripCapabilities';
 
 // ── Message protocol ──────────────────────────────────────────────────────
 // Incoming: { id: string; spellId: string; source: string }
