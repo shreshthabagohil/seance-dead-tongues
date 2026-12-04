@@ -243,6 +243,31 @@ body {
   font-size: 0.95rem;
 }
 
+
+.bubble__sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
+.source-chip {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.source-chip:hover,
+.source-chip:focus-visible {
+  background: var(--accent-glow);
+  text-decoration: underline;
+}
+
 .bubble__spell-output {
   margin-top: 8px;
   padding: 6px 8px;
