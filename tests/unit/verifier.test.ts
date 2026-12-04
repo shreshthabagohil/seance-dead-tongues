@@ -35,6 +35,15 @@ describe('verify – paraphrase accepted (TC-019)', () => {
   });
 });
 
+  // 1b. Repetition: a model stuck in a loop ("REVERSE. REVERSE. REVERSE. …") reuses a
+  // few words. Real answers keep at least 0.63 distinct words per word (measured on
+  // every note sentence with every lead-in); the loops seen so far were 0.04–0.11.
+  const spoken = lower.replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
+  if (spoken.length >= 8 && new Set(spoken).size / spoken.length < 0.5) {
+    return { ok: false, reason: 'repetition loop' };
+  }
+
+
 // ── TC-020: forbidden phrases ──────────────────────────────────────────────
 describe('verify – forbidden phrases (TC-020)', () => {
   const cases: [string, string][] = [
@@ -78,8 +87,10 @@ describe('verify – length (TC-022)', () => {
     expect(r.ok).toBe(true);
   });
 
-  it('accepts 70 words', () => {
-    const r = verify(Array(70).fill('Icon').join(' '), 'name a descendant', corpusVocab, [cv5]);
+    it('accepts 70 words', () => {
+    // 70 different words from the corpus — 70 copies of one word is a repetition loop.
+    const texts = CORPUS6.map((n) => n.text);
+    const r = verify(texts.join(' ').split(/\s+/).slice(0, 70).join(' '), 'name a descendant', corpusVocab, texts);
     expect(r.ok).toBe(true);
   });
 
