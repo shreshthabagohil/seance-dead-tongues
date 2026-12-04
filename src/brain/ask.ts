@@ -156,7 +156,7 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
   const reply = (content: string): AskResult => ({ message: { id: makeId(), role: 'ghost', content, sources, ts } });
 
   if (routeResult.type === 'BM25_AMBIG' || opts.liteMode) {
-    return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
+        return reply(extractive);
   }
 
   const context = buildExtractiveContext(routeResult.notes, qr?.scored[1]?.score, qr?.top.score);
@@ -172,7 +172,7 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
     ]);
   } catch (err) {
     console.warn('[ask] model engine unavailable, answering from the notes:', err);
-    return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
+        return reply(extractive);
   } finally {
     loadWait.cancel();
   }
@@ -195,8 +195,8 @@ export async function ask(rawQuestion: string, opts: AskOptions = {}): Promise<A
   }
 
   if (result.text === null) {
-    return { message: { id: makeId(), role: 'ghost', content: extractive, ts } };
+        return reply(extractive);
   }
 
-  return { message: { id: makeId(), role: 'ghost', content: result.text, ts } };
+  return reply(result.text);
 }
