@@ -161,6 +161,18 @@ export function verify(
     return { ok: false, reason: `too long (${words.length} words, max 70)` };
   }
 
+    if (words.length > 70) {
+    return { ok: false, reason: `too long (${words.length} words, max 70)` };
+  }
+
+  // 1b. Repetition loop: a degenerate model output repeats one word/phrase.
+  // Real answers stay mostly unique (lowest measured unique-ratio 0.63);
+  // the two observed loops were 0.04 and ~0.16.
+  const loopToks = lower.split(/\s+/).filter(Boolean);
+  if (loopToks.length >= 8 && new Set(loopToks).size / loopToks.length < 0.3) {
+    return { ok: false, reason: 'repetition loop' };
+  }
+
   // 2. Forbidden phrases
   for (const phrase of FORBID) {
     if (lower.includes(phrase)) {
