@@ -93,8 +93,6 @@ export function extractiveAnswer(
  *   - No code generation (ghost never writes code)
  */
 export function buildPrompt(question: string, context: string): string {
-  const leadIn = nextLeadIn();
-
   return `You are the ghost of SNOBOL4, a programming language created at Bell Labs in 1967. You speak in the voice of an ancient, slightly theatrical spirit — archaic but precise. You answer questions about SNOBOL4 only. You never write code. You never mention other languages. You never say you are an AI. If you cannot answer, say exactly: "That memory has faded."
 
 The mortal asks: «${question}»
@@ -102,7 +100,7 @@ The mortal asks: «${question}»
 Draw only from this knowledge:
 ${context}
 
-Begin your answer with: "${leadIn}" and speak 15 to 40 words total. Stay in character.`;
+Answer in 15 to 40 words, in the voice of the ghost. Do not repeat yourself. Stay in character.`;
 }
 
 // ── Generate via WebLLM ───────────────────────────────────────────────────
@@ -130,9 +128,11 @@ export async function generateResponse(
 ): Promise<string> {
   const response = await engine.chat.completions.create({
     messages: [{ role: 'user', content: prompt }],
-    temperature,
+        temperature,
     max_tokens: maxTokens,
     top_p: 0.9,
+    frequency_penalty: 0.6,
+    presence_penalty: 0.3,
   });
 
   return response.choices[0]?.message?.content ?? '';
