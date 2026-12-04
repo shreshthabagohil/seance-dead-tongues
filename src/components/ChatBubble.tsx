@@ -6,7 +6,7 @@ interface Props {
 }
 
 export function ChatBubble({ message }: Props) {
-  const { role, content, fadeReason, spellResult, spellId } = message;
+  const { role, content, fadeReason, spellResult, spellId, sources } = message;
 
   const isFade = role === 'ghost' && !!fadeReason;
   const isSpell = role === 'ghost' && !!spellId;
@@ -27,6 +27,26 @@ export function ChatBubble({ message }: Props) {
       )}
 
       <p className="bubble__text">{content}</p>
+
+      {sources && sources.length > 0 && (
+        <p className="bubble__sources">
+          Sources:
+          {sources
+            .filter((s) => s.url.startsWith('https://'))
+            .map((s) => (
+              <a
+                key={`${s.url}|${s.locator ?? ''}`}
+                className="source-chip"
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {s.title}
+                {s.locator ? ` · ${s.locator}` : ''}
+              </a>
+            ))}
+        </p>
+      )}
 
       {isSpell && spellResult && spellResult.output && (
         <pre className="bubble__spell-output" aria-label="Spell output">
