@@ -35,14 +35,6 @@ describe('verify – paraphrase accepted (TC-019)', () => {
   });
 });
 
-  // 1b. Repetition: a model stuck in a loop ("REVERSE. REVERSE. REVERSE. …") reuses a
-  // few words. Real answers keep at least 0.63 distinct words per word (measured on
-  // every note sentence with every lead-in); the loops seen so far were 0.04–0.11.
-  const spoken = lower.replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
-  if (spoken.length >= 8 && new Set(spoken).size / spoken.length < 0.5) {
-    return { ok: false, reason: 'repetition loop' };
-  }
-
 
 // ── TC-020: forbidden phrases ──────────────────────────────────────────────
 describe('verify – forbidden phrases (TC-020)', () => {
